@@ -53,6 +53,21 @@ describe('wardrobe storage', () => {
     expect(await loadPieces()).toHaveLength(2)
   })
 
+  it('moves clothes saved by the very first version of the app, oldest last', async () => {
+    localStorage.setItem(
+      'wardrobe',
+      JSON.stringify([
+        { img: PHOTO, raw: [1, 2, 3], gain: null, type: 'Bottom' },
+        { img: PHOTO, raw: [4, 5, 6], gain: null, type: 'Hat' },
+        { img: 'not a photo', type: 'Top' },
+      ]),
+    )
+    const loaded = await loadPieces()
+    expect(loaded.map((p) => p.type)).toEqual(['Other', 'Bottom'])
+    expect(loaded.every((p) => p.analysis === undefined)).toBe(true) // read again by the app
+    expect(localStorage.getItem('wardrobe')).toBeNull()
+  })
+
   it('round-trips a backup file, checking colours again instead of trusting the file', async () => {
     const piece = { ...newPiece('x', 'Bottom', new Blob(['jeans'], { type: 'image/jpeg' })), point: { x: 0.2, y: 0.8 } }
     const file = new File([await makeBackup([piece])], 'wardrobe.json')
