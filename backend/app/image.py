@@ -12,11 +12,24 @@ from sklearn.cluster import KMeans
 from .colors import rgb_to_lab
 
 MAX_SIDE = 600
-CLUSTERS = 5
-SAMPLE_LIMIT = 20_000
-# A cluster this close (Delta-E) to the photo's border colour is treated as background.
-BACKGROUND_DELTA = 14.0
+CLUSTERS = 6
+SAMPLE_LIMIT = 30_000
+# A colour group holding more than this share of the photo's edge pixels is background.
+BACKGROUND_BORDER_SHARE = 0.2
+# How tightly "the middle of the photo" is weighted (fraction of half the width/height).
+CENTRE_SIGMA = 0.45
 WHITE_MIN = 90
+# Automatic white balance: brightest 5% of pixels are taken as white.
+WHITE_PERCENTILE = 95
+MAX_AUTO_GAIN = 2.5
+# Only correct strong casts. Skin, beige walls and studio backdrops make the brightest areas look
+# a little warm even in well-lit photos; a white sock under warm room light looks far more orange.
+MIN_CAST = 1.75
+# Clusters with a hue within this many degrees of the garment's are its lit/shaded parts.
+SAME_HUE_DEGREES = 25
+NEUTRAL_CHROMA = 8
+# A garment's colour is read from its better-lit pixels (shadows make every fabric look darker).
+LIT_PERCENTILES = (65, 92)
 
 
 class ImageError(ValueError):
@@ -62,47 +75,95 @@ def white_gain(px: np.ndarray, x: float, y: float) -> np.ndarray:
     return 240.0 / white
 
 
+def auto_white_gain(px: np.ndarray) -> np.ndarray | None:
+    """Correct a colour cast (warm room lights, cold daylight) using the brightest areas as white.
+
+    Returns None when the photo already looks neutral, so well-lit photos are left alone.
+    """
+    flat = px.reshape(-1, 3)
+    flat = flat[flat.max(axis=1) < 250]  # clipped highlights carry no colour information
+    if len(flat) < 100:
+        return None
+    lum = flat @ np.array([0.299, 0.587, 0.114])
+    bright = flat[lum >= np.percentile(lum, WHITE_PERCENTILE)].mean(axis=0)
+    if bright.min() < WHITE_MIN:
+        return None  # nothing light enough in the photo to trust as white
+    gain = np.clip(bright.max() / bright, 1.0, MAX_AUTO_GAIN)
+    return gain if gain.max() > MIN_CAST else None
+
+
 def dominant_colour(px: np.ndarray) -> tuple[np.ndarray, list[dict]]:
-    """Main colour of the garment: cluster the middle of the photo and drop background clusters."""
+    """Main colour of the garment.
+
+    The whole photo is grouped into colours (k-means in Lab). A colour that covers much of the photo's
+    edge is background (floor, wall, bed). Of the rest, the one that covers most of the middle wins.
+    """
     h, w, _ = px.shape
-    my, mx = int(h * 0.2), int(w * 0.2)
-    centre = px[my : h - my or h, mx : w - mx or w].reshape(-1, 3)
+    yy, xx = np.mgrid[0:h, 0:w]
     bw = max(1, int(min(h, w) * 0.05))
-    border = np.concatenate(
-        [px[:bw].reshape(-1, 3), px[-bw:].reshape(-1, 3), px[:, :bw].reshape(-1, 3), px[:, -bw:].reshape(-1, 3)]
-    )
+    on_border = (yy < bw) | (yy >= h - bw) | (xx < bw) | (xx >= w - bw)
+    # Pixels near the centre count more: people frame the garment in the middle.
+    dist = np.hypot((xx / w - 0.5) / 0.5, (yy / h - 0.5) / 0.5)
+    weight = np.exp(-(dist**2) / (2 * CENTRE_SIGMA**2))
 
+    flat, flat_border, flat_weight = px.reshape(-1, 3), on_border.ravel(), weight.ravel()
     rng = np.random.default_rng(0)
-    if len(centre) > SAMPLE_LIMIT:
-        centre = centre[rng.choice(len(centre), SAMPLE_LIMIT, replace=False)]
+    idx = np.arange(len(flat))
+    if len(idx) > SAMPLE_LIMIT:
+        idx = rng.choice(len(idx), SAMPLE_LIMIT, replace=False)
+    sample, s_border, s_weight = flat[idx], flat_border[idx], flat_weight[idx]
 
-    lab = rgb_to_lab(centre)
-    k = min(CLUSTERS, len(np.unique(centre, axis=0)))
-    km = KMeans(n_clusters=k, n_init=3, random_state=0).fit(lab)
-    counts = np.bincount(km.labels_, minlength=k)
-
-    # The border's most common colour is most likely the background.
-    border_lab = rgb_to_lab(border)
-    bk = min(2, len(np.unique(border, axis=0)))
-    bkm = KMeans(n_clusters=bk, n_init=2, random_state=0).fit(border_lab)
-    bcounts = np.bincount(bkm.labels_, minlength=bk)
-    backgrounds = [bkm.cluster_centers_[i] for i in range(bk) if bcounts[i] / len(border) > 0.3]
+    k = min(CLUSTERS, len(np.unique(sample, axis=0)))
+    km = KMeans(n_clusters=k, n_init=3, random_state=0).fit(rgb_to_lab(sample))
+    labels = km.labels_
+    n_border = max(1, int(s_border.sum()))
 
     palette = []
     for i in range(k):
-        members = centre[km.labels_ == i]
-        rgb = np.median(members, axis=0)
-        is_bg = any(np.linalg.norm(km.cluster_centers_[i] - b) < BACKGROUND_DELTA for b in backgrounds)
+        mine = labels == i
+        members = sample[mine]
+        border_share = float(s_border[mine].sum() / n_border)
         palette.append(
             {
-                "rgb": [int(round(v)) for v in rgb],
-                "share": round(float(counts[i] / len(centre)), 3),
-                "background": bool(is_bg),
+                "rgb": [int(round(v)) for v in np.median(members, axis=0)],
+                "share": round(float(mine.mean()), 3),
+                "background": border_share > BACKGROUND_BORDER_SHARE,
+                "_score": float(s_weight[mine].sum()),
             }
         )
+    candidates = [i for i, p in enumerate(palette) if not p["background"]] or list(range(k))
+    best = max(candidates, key=lambda i: palette[i]["_score"])
+
+    # Join the garment's lit and shaded parts: other clusters of the same hue (or, for a neutral
+    # garment, other neutrals of similar lightness).
+    centres = km.cluster_centers_
+    def chroma(c):
+        return float(np.hypot(c[1], c[2]))
+    def hue(c):
+        return float(np.degrees(np.arctan2(c[2], c[1])))
+    same = [best]
+    for i in candidates:
+        if i == best:
+            continue
+        a, b = centres[best], centres[i]
+        if chroma(a) > NEUTRAL_CHROMA and chroma(b) > NEUTRAL_CHROMA:
+            diff = abs((hue(a) - hue(b) + 180) % 360 - 180)
+            if diff < SAME_HUE_DEGREES:
+                same.append(i)
+        elif chroma(a) <= NEUTRAL_CHROMA and chroma(b) <= NEUTRAL_CHROMA and abs(a[0] - b[0]) < 20:
+            same.append(i)
+
+    garment_px = sample[np.isin(labels, same)]
+    lum = garment_px @ np.array([0.299, 0.587, 0.114])
+    lo, hi = np.percentile(lum, LIT_PERCENTILES)
+    lit = garment_px[(lum >= lo) & (lum <= hi)]
+    colour = np.median(lit if len(lit) else garment_px, axis=0)
+
+    for i, p in enumerate(palette):
+        p.pop("_score")
+        p["garment"] = i in same
     palette.sort(key=lambda p: p["share"], reverse=True)
-    garment = [p for p in palette if not p["background"]] or palette
-    return np.array(garment[0]["rgb"], dtype=np.float64), palette
+    return colour, palette
 
 
 def analyse(
@@ -114,9 +175,11 @@ def analyse(
 ) -> Analysis:
     px = load_image(data)
     h, w, _ = px.shape
-    gain = None
     if white_x is not None and white_y is not None:
         gain = white_gain(px, white_x, white_y)
+    else:
+        gain = auto_white_gain(px)
+    if gain is not None:
         px = np.clip(px * gain, 0, 255)
 
     if x is not None and y is not None:

@@ -63,7 +63,6 @@ export function PieceCard({ piece, index, pieces, fits, busy, error, onType, onP
             Piece {index + 1}: <Swatch color={a.rgb} />
             your colour is closest to <Swatch color={a.main.rgb} />
             <b>{a.main.name}</b>
-            {a.neutral && ' (a neutral)'}
           </p>
           {!piece.point && a.palette.length > 1 && (
             <p className="palette">

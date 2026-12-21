@@ -15,13 +15,20 @@ The front end makes no colour decisions itself: every match, combination and out
 
 ### How a photo's colour is found
 
-1. The photo is resized and, if you tapped something white, its lighting is corrected.
+1. The photo is resized. Lighting is corrected: by the white spot you tapped, or automatically when
+   the brightest areas show a strong colour cast (for example warm changing-room lights).
 2. If you tapped the fabric, the colour around that point is used.
-3. Otherwise the middle of the photo is grouped into 5 colours with k-means (in Lab colour space).
-   Groups that look like the photo's border are treated as background and skipped; the largest
-   remaining group is the garment's colour.
-4. That colour is matched to the nearest book colour (Delta-E in Lab). Two pieces match when they are
-   the same book colour or share one of the book's 348 combinations.
+3. Otherwise the photo is grouped into 6 colours with k-means (in Lab colour space). Groups that
+   cover much of the photo's edge (floor, wall, backdrop) are background. Of the rest, the group
+   covering most of the middle is the garment; groups of the same hue are its lit and shaded
+   parts. The colour is read from the garment's better-lit pixels, as your eye does.
+4. That colour is matched to the nearest book colour (Delta-E in Lab).
+
+### Matching is book-only
+
+Two pieces match only when they are the same book colour or appear together in one of the book's
+348 combinations. There are no extra styling rules (for example, black, white and grey are not
+treated as "goes with anything"); they match only where the book pairs them.
 
 The book data lives in `backend/app/data/wada_colors.json`.
 

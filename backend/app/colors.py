@@ -35,8 +35,6 @@ EXTRA_NAMES = {
 
 # Two colours count as "close" to a photo colour if within this many Delta-E of the best.
 CLOSE_MARGIN = 5.0
-NEUTRAL_CHROMA = 10.0
-NEUTRAL_DARK_L = 18.0
 
 
 @dataclass(frozen=True)
@@ -100,17 +98,14 @@ class ColorBook:
         return [(float(d[i]), self.colors[i]) for i in order]
 
     def describe(self, rgb) -> dict:
-        """Nearest book colour, close alternatives and whether the colour is neutral."""
+        """Nearest book colour and close alternatives."""
         ranked = self.nearest(rgb)
         best = ranked[0][0]
         close = [c for i, (d, c) in enumerate(ranked[:3]) if i == 0 or d < best + CLOSE_MARGIN]
-        lab = rgb_to_lab(np.array(rgb))
-        neutral = bool(np.hypot(lab[1], lab[2]) < NEUTRAL_CHROMA or lab[0] < NEUTRAL_DARK_L)
         return {
             "rgb": [int(v) for v in rgb],
             "main": ranked[0][1],
             "close": close,
-            "neutral": neutral,
             "distance": round(best, 2),
         }
 

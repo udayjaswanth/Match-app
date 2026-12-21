@@ -35,7 +35,6 @@ def _describe(rgb) -> dict:
         "rgb": d["rgb"],
         "main": d["main"].to_dict(),
         "close": [c.to_dict() for c in d["close"]],
-        "neutral": d["neutral"],
         "distance": d["distance"],
         "combinations": book.combinations_for(d["main"]),
     }
@@ -95,25 +94,29 @@ class MatchRequest(BaseModel):
 
 @app.post("/api/match")
 def match(req: MatchRequest) -> dict:
-    """Which pairs of pieces go together, and which top/bottom/shoes outfits work."""
+    """Which pairs of pieces go together, and which top/bottom/shoes outfits work.
+
+    Book only: two pieces go together only when they are the same book colour or appear together
+    in one of the book's 348 combinations. There is no extra rule for neutrals.
+    """
     book = get_book()
-    info: dict[str, tuple[Piece, list[WadaColor], bool]] = {}
+    info: dict[str, tuple[Piece, list[WadaColor]]] = {}
     for p in req.items:
         d = book.describe(p.rgb)
-        info[p.id] = (p, d["close"], d["neutral"])
+        info[p.id] = (p, d["close"])
 
     pieces = list(info.values())
     pairs = []
-    for i, (a, ac, an) in enumerate(pieces):
-        for b, bc, bn in pieces[i + 1 :]:
+    for i, (a, ac) in enumerate(pieces):
+        for b, bc in pieces[i + 1 :]:
             shared = book.shares(ac, bc)
             if len(pieces) > 2 and (a.type == b.type or not shared):
                 continue
-            status = "match" if shared else "neutral" if an or bn else "no_match"
+            status = "match" if shared else "no_match"
             pairs.append({"a": a.id, "b": b.id, "status": status})
 
     def goes(a, b) -> bool:
-        return book.shares(a[1], b[1]) or a[2] or b[2]
+        return book.shares(a[1], b[1])
 
     by_type = lambda t: [x for x in pieces if x[0].type == t]  # noqa: E731
     outfits = []
@@ -122,7 +125,7 @@ def match(req: MatchRequest) -> dict:
             if not goes(top, bottom):
                 continue
             shoes = next(
-                (s for s in by_type("Shoes") if s[2] or book.shares(s[1], top[1]) or book.shares(s[1], bottom[1])),
+                (s for s in by_type("Shoes") if goes(s, top) or goes(s, bottom)),
                 None,
             )
             outfits.append(
@@ -131,14 +134,14 @@ def match(req: MatchRequest) -> dict:
 
     # For each piece and each of its suggested combinations: which of your other pieces fit it.
     from_photos: dict[str, dict[str, list[str]]] = {}
-    for p, close, _ in pieces:
+    for p, close in pieces:
         main = close[0]
         fits: dict[str, list[str]] = {}
         for combo in book.combinations_for(main):
             partner_ids = {c["id"] for c in combo["colors"]}
             own = [
                 q.id
-                for q, q_close, _ in pieces
+                for q, q_close in pieces
                 if q.id != p.id and q_close[0].id != main.id and any(c.id in partner_ids for c in q_close)
             ]
             if own:

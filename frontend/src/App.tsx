@@ -7,7 +7,11 @@ import { Verdict } from './components/Verdict'
 import { loadPieces, resizePhoto, savePieces } from './storage'
 import type { MatchResult, Piece, Point } from './types'
 
-const newId = () => crypto.randomUUID()
+// crypto.randomUUID only exists on https/localhost; phones on the local network use plain http.
+const newId = () =>
+  typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
 
 export default function App() {
   const [pieces, setPieces] = useState<Piece[]>(loadPieces)

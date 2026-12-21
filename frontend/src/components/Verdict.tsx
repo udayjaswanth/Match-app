@@ -2,8 +2,7 @@ import type { MatchResult, Piece } from '../types'
 
 const LABEL = {
   match: 'Match',
-  neutral: 'No match in the book, but a neutral usually works',
-  no_match: 'No match',
+  no_match: 'No match in the book',
 } as const
 
 export function Verdict({ pieces, result }: { pieces: Piece[]; result: MatchResult | null }) {

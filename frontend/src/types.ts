@@ -23,7 +23,6 @@ export interface Analysis {
   rgb: RGB
   main: WadaColor
   close: WadaColor[]
-  neutral: boolean
   distance: number
   combinations: Combination[]
   palette: PaletteEntry[]
@@ -50,7 +49,7 @@ export interface Piece {
   analysis?: Analysis
 }
 
-export type PairStatus = 'match' | 'neutral' | 'no_match'
+export type PairStatus = 'match' | 'no_match'
 
 export interface MatchResult {
   pairs: { a: string; b: string; status: PairStatus }[]

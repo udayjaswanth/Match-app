@@ -1,5 +1,6 @@
 import io
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -103,3 +104,41 @@ def test_book_has_all_348_combinations():
     book = get_book()
     assert len(book.colors) == 159
     assert set(book.by_combination) == set(range(1, 349))
+
+
+def test_auto_white_balance_warm_light():
+    # Light-blue jeans and a white sock under warm room light, on an orange wooden floor.
+    warm = np.array([1.0, 0.8, 0.55])
+    img = np.full((500, 400, 3), np.array([235, 170, 110]) * 1.0)  # floor
+    img[100:420, 120:280] = np.array([150, 175, 205]) * warm  # jeans
+    img[420:470, 140:260] = np.array([245, 245, 245]) * warm  # sock
+    buf = io.BytesIO()
+    Image.fromarray(img.astype("uint8")).save(buf, "PNG")
+    body = upload(buf.getvalue()).json()
+    r, g, b = body["rgb"]
+    assert body["gain"] is not None
+    assert b > r, body
+    assert "Blue" in body["main"]["name"] or "Glaucous" in body["main"]["name"], body["main"]["name"]
+
+
+def test_neutral_photo_not_rebalanced():
+    assert upload(photo()).json()["gain"] is None
+
+
+def test_matching_is_book_only_for_neutrals():
+    """Black matches only what the book pairs it with: no 'neutrals go with anything' rule."""
+    book = get_book()
+    black = next(c for c in book.colors if c.name == "Black")
+    black_combos = set(black.combinations)
+    stranger = next(
+        c for c in book.colors
+        if c.id != black.id and not black_combos & set(c.combinations)
+        and not any(set(o.combinations) & set(c.combinations) for o in book.describe(black.rgb)["close"])
+    )
+    items = [
+        {"id": "t", "type": "Top", "rgb": list(stranger.rgb)},
+        {"id": "b", "type": "Bottom", "rgb": list(black.rgb)},
+    ]
+    body = client.post("/api/match", json={"items": items}).json()
+    assert body["pairs"] == [{"a": "t", "b": "b", "status": "no_match"}]
+    assert body["outfits"] == []
