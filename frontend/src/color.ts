@@ -1,4 +1,4 @@
-import type { RGB } from './types'
+import type { Piece, RGB, WadaColor } from './types'
 
 export const rgb = (c: RGB) => `rgb(${c.join(',')})`
 
@@ -11,3 +11,6 @@ export function textOn(c: RGB): string {
   const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
   return lum > 0.32 ? '#1f2733' : '#ffffff'
 }
+
+/** The book colour a piece is treated as: the one you chose, otherwise the closest to the photo. */
+export const bookColour = (p: Piece): WadaColor | undefined => p.colour ?? p.analysis?.main

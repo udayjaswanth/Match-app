@@ -23,6 +23,8 @@ export interface Analysis {
   rgb: RGB
   main: WadaColor
   close: WadaColor[]
+  /** The four nearest book colours, nearest first. */
+  nearby?: WadaColor[]
   distance: number
   combinations: Combination[]
   palette: PaletteEntry[]
@@ -51,9 +53,12 @@ export interface Piece {
   /** Where the user tapped something white, to fix the lighting. */
   white?: Point
   analysis?: Analysis
+  /** The book colour you chose by eye; replaces the photo's reading until the photo is read again. */
+  colour?: WadaColor
 }
 
-export type PairStatus = 'match' | 'no_match'
+/** "possible": only a close alternative colour of one piece goes with the other. */
+export type PairStatus = 'match' | 'possible' | 'no_match'
 
 export interface Pair {
   a: string
@@ -63,6 +68,9 @@ export interface Pair {
   same_colour: boolean
   /** Book combinations (by number) that contain both pieces. */
   combinations: number[]
+  /** The book colours (ids) the verdict is about; for "possible", the alternatives that fit. */
+  a_colour?: number
+  b_colour?: number
 }
 
 export interface MatchResult {

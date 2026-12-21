@@ -6,7 +6,7 @@ import io
 from dataclasses import dataclass
 
 import numpy as np
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
 
 from .colors import rgb_to_lab
 
@@ -27,6 +27,11 @@ MAX_AUTO_GAIN = 2.5
 # Only correct strong casts. Skin, beige walls and studio backdrops make the brightest areas look
 # a little warm even in well-lit photos; a white sock under warm room light looks far more orange.
 MIN_CAST = 1.75
+# When the brightest areas have the same colour as both the whole photo and its middle, one fabric
+# fills the frame and they are just its lit side, not a white object under coloured light.
+# Measured as the difference in chromaticity (r, g, b shares); 0.02 sits between a peach
+# close-up (~0.007) and a warm-lit room with white socks and a shirt in it (~0.055).
+SAME_SURFACE_CHROMA = 0.02
 # Clusters with a hue within this many degrees of the garment's are its lit/shaded parts.
 SAME_HUE_DEGREES = 25
 NEUTRAL_CHROMA = 8
@@ -74,9 +79,26 @@ class Analysis:
     gain: list[float] | None
 
 
+_SRGB = ImageCms.createProfile("sRGB")
+
+
+def _to_srgb(img: Image.Image, icc: bytes) -> Image.Image:
+    """Convert photos saved in another colour space (iPhones use Display P3) to sRGB.
+
+    The book's colours are sRGB, so reading P3 numbers as sRGB would shift every colour,
+    most of all reds and oranges.
+    """
+    try:
+        src = ImageCms.ImageCmsProfile(io.BytesIO(icc))
+        return ImageCms.profileToProfile(img, src, _SRGB, outputMode="RGB")
+    except (ImageCms.PyCMSError, OSError, ValueError):
+        return img  # unreadable profile: treat the photo as sRGB, like browsers do
+
+
 def load_image(data: bytes) -> np.ndarray:
     try:
         img = Image.open(io.BytesIO(data))
+        icc = img.info.get("icc_profile")
         if img.width * img.height > MAX_PIXELS:
             raise ImageError("That photo is too large. Try one under 40 megapixels.")
         img.draft("RGB", (MAX_SIDE * 2, MAX_SIDE * 2))  # decode JPEGs at reduced size: faster, less memory
@@ -89,6 +111,8 @@ def load_image(data: bytes) -> np.ndarray:
         img = Image.alpha_composite(bg, img)
     img = img.convert("RGB")
     img.thumbnail((MAX_SIDE, MAX_SIDE))
+    if icc:
+        img = _to_srgb(img, icc)
     return np.asarray(img, dtype=np.float64)
 
 
@@ -112,6 +136,8 @@ def auto_white_gain(px: np.ndarray) -> np.ndarray | None:
 
     Returns None when the photo already looks neutral, so well-lit photos are left alone.
     """
+    h, w = px.shape[:2]
+    centre = px[h // 4 : h - h // 4, w // 4 : w - w // 4].reshape(-1, 3)  # usually the garment
     flat = px.reshape(-1, 3)
     flat = flat[flat.max(axis=1) < 250]  # clipped highlights carry no colour information
     if len(flat) < 100:
@@ -121,7 +147,13 @@ def auto_white_gain(px: np.ndarray) -> np.ndarray | None:
     if bright.min() < WHITE_MIN:
         return None  # nothing light enough in the photo to trust as white
     gain = np.clip(bright.max() / bright, 1.0, MAX_AUTO_GAIN)
-    return gain if gain.max() > MIN_CAST else None
+    if gain.max() <= MIN_CAST:
+        return None
+    share = lambda v: v / np.maximum(v.sum(axis=-1, keepdims=True), 1e-6)  # noqa: E731
+    differs = lambda pixels: np.abs(share(bright) - np.median(share(pixels), axis=0)).sum()  # noqa: E731
+    if max(differs(flat), differs(centre)) < SAME_SURFACE_CHROMA:
+        return None
+    return gain
 
 
 def dominant_colour(px: np.ndarray) -> tuple[np.ndarray, list[dict]]:

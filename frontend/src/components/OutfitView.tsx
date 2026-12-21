@@ -1,6 +1,6 @@
 import type { OutfitPick } from '../App'
-import { rgb, textOn } from '../color'
-import type { MatchResult, Pair, Piece } from '../types'
+import { bookColour, rgb, textOn } from '../color'
+import type { MatchResult, Pair, Piece, WadaColor } from '../types'
 
 interface Props {
   pieces: Piece[]
@@ -19,16 +19,33 @@ const SLOTS = [
 const findPair = (pairs: Pair[], a?: string, b?: string) =>
   a && b ? pairs.find((p) => (p.a === a && p.b === b) || (p.a === b && p.b === a)) : undefined
 
-function reason(pair: Pair | undefined, a?: Piece, b?: Piece) {
-  if (!pair || !a?.analysis || !b?.analysis) return ''
-  if (pair.status === 'no_match') {
-    return `The book never puts ${a.analysis.main.name} with ${b.analysis.main.name}.`
-  }
-  if (pair.same_colour) return 'Both are the same colour in the book.'
+const name = (p: Piece) => bookColour(p)?.name ?? ''
+
+/** A book colour by id, from the colours the piece's photo could be. */
+const colourOf = (p: Piece, id?: number): WadaColor | undefined =>
+  [p.colour, ...(p.analysis?.nearby ?? []), ...(p.analysis?.close ?? [])].find((c) => c?.id === id)
+
+const together = (pair: Pair) => {
+  if (pair.same_colour) return 'the same colour in the book'
   const n = pair.combinations
   return n.length === 1
-    ? `Together in combination ${n[0]}.`
-    : `Together in combinations ${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}.`
+    ? `together in combination ${n[0]}`
+    : `together in combinations ${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`
+}
+
+function reason(pair: Pair | undefined, a?: Piece, b?: Piece) {
+  if (!pair || !a?.analysis || !b?.analysis) return ''
+  if (pair.status === 'no_match') return `The book never puts ${name(a)} with ${name(b)}.`
+  if (pair.status === 'possible') {
+    // Say which piece's colour is uncertain, and what it would need to be.
+    // The server's pair may list the two pieces in either order.
+    const [pa, pb] = pair.a === a.id ? [a, b] : [b, a]
+    const [unsure, colour] =
+      pair.a_colour !== bookColour(pa)?.id ? [pa, colourOf(pa, pair.a_colour)] : [pb, colourOf(pb, pair.b_colour)]
+    return `Only if your ${unsure.type.toLowerCase()} is really ${colour?.name ?? 'a nearby colour'}: then they are ${together(pair)}. Open it in your wardrobe to check its colour.`
+  }
+  const t = together(pair)
+  return pair.same_colour ? 'Both are the same colour in the book.' : `${t[0].toUpperCase()}${t.slice(1)}.`
 }
 
 /** Pick a top, bottom and shoes; the server's result is shown as a stacked colour plate. */
@@ -42,7 +59,8 @@ export function OutfitView({ pieces, result, pick, onPick, onAddClothes }: Props
   const main = findPair(pairs, top?.id, bottom?.id)
   const shoePairs = [findPair(pairs, shoes?.id, top?.id), findPair(pairs, shoes?.id, bottom?.id)]
   const shoesMatch = shoePairs.some((p) => p?.status === 'match')
-  const verdict = !top || !bottom ? null : main?.status === 'match' ? 'match' : main ? 'no_match' : 'pending'
+  const shoesMaybe = !shoesMatch && shoePairs.some((p) => p?.status === 'possible')
+  const verdict = !top || !bottom ? null : main ? main.status : 'pending'
 
   const suggest = () => {
     const options = result?.outfits ?? []
@@ -94,9 +112,9 @@ export function OutfitView({ pieces, result, pick, onPick, onAddClothes }: Props
               <span
                 key={p.id}
                 className={`plate-band plate-${p.type.toLowerCase()}`}
-                style={{ background: rgb(p.analysis!.main.rgb), color: textOn(p.analysis!.main.rgb) }}
+                style={{ background: rgb(bookColour(p)!.rgb), color: textOn(bookColour(p)!.rgb) }}
               >
-                {p.analysis!.main.name}
+                {name(p)}
               </span>
             ))
           ) : (
@@ -105,14 +123,26 @@ export function OutfitView({ pieces, result, pick, onPick, onAddClothes }: Props
         </div>
         <div className="verdict-text">
           <p className="verdict-word">
-            {verdict === 'match' ? 'Match' : verdict === 'no_match' ? 'No match' : verdict === 'pending' ? 'Checking…' : 'Pick two pieces'}
+            {verdict === 'match'
+              ? 'Match'
+              : verdict === 'possible'
+                ? 'Possible match'
+                : verdict === 'no_match'
+                  ? 'No match'
+                  : verdict === 'pending'
+                    ? 'Checking…'
+                    : 'Pick two pieces'}
           </p>
           <p className="verdict-why">
             {verdict ? reason(main, top, bottom) : 'Choose a top and a bottom below. Shoes are optional.'}
           </p>
-          {verdict === 'match' && shoes && (
+          {(verdict === 'match' || verdict === 'possible') && shoes && (
             <p className="verdict-why">
-              {shoesMatch ? 'The shoes fit too.' : `The book doesn’t pair these shoes with either piece.`}
+              {shoesMatch
+                ? 'The shoes fit too.'
+                : shoesMaybe
+                  ? 'The shoes might fit, depending on their exact colour.'
+                  : 'The book doesn’t pair these shoes with either piece.'}
             </p>
           )}
         </div>
@@ -131,11 +161,11 @@ export function OutfitView({ pieces, result, pick, onPick, onAddClothes }: Props
                   key={p.id}
                   className="slot-item"
                   aria-pressed={chosen === p.id}
-                  aria-label={`${slot.type}: ${p.analysis?.main.name}`}
+                  aria-label={`${slot.type}: ${name(p)}`}
                   onClick={() => onPick({ ...pick, [slot.key]: chosen === p.id ? undefined : p.id })}
                 >
                   <img src={p.image} alt="" />
-                  <span style={{ background: rgb(p.analysis!.main.rgb) }} />
+                  <span style={{ background: rgb(bookColour(p)!.rgb) }} />
                 </button>
               ))}
             </div>
@@ -158,7 +188,7 @@ export function OutfitView({ pieces, result, pick, onPick, onAddClothes }: Props
                     <img src={a.image} alt="" />
                     <img src={b.image} alt="" />
                     <span>
-                      {a.analysis!.main.name} + {b.analysis!.main.name}
+                      {name(a)} + {name(b)}
                       <small>{reason(m, a, b)}</small>
                     </span>
                   </button>

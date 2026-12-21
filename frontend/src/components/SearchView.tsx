@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getColors, searchColor } from '../api'
-import { rgb } from '../color'
+import { bookColour, rgb } from '../color'
 import type { Combination, Piece, WadaColor } from '../types'
 import { Combinations } from './Combinations'
 
@@ -43,7 +43,7 @@ export function SearchView({ pieces }: { pieces: Piece[] }) {
   }
 
   // Pieces you own in this colour, to connect the search back to your wardrobe.
-  const yours = found ? pieces.filter((p) => p.analysis?.main.id === found.color.id) : []
+  const yours = found ? pieces.filter((p) => bookColour(p)?.id === found.color.id) : []
 
   return (
     <section className="view" aria-labelledby="search-title">

@@ -20,6 +20,7 @@ interface StoredPiece {
   point?: Point
   white?: Point
   analysis?: Piece['analysis']
+  colour?: Piece['colour']
 }
 
 interface WardrobeDB extends DBSchema {
@@ -43,6 +44,7 @@ const toPiece = (s: StoredPiece): Piece => ({
   point: s.point,
   white: s.white,
   analysis: s.analysis,
+  colour: s.colour,
 })
 
 const toStored = (p: Piece): StoredPiece => ({
@@ -53,6 +55,7 @@ const toStored = (p: Piece): StoredPiece => ({
   point: p.point,
   white: p.white,
   analysis: p.analysis,
+  colour: p.colour,
 })
 
 const dataUrlToBlob = async (url: string) => (await fetch(url)).blob()

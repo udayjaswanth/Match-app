@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import type { OutfitPick } from '../App'
-import { rgb } from '../color'
-import { PIECE_TYPES, type Piece } from '../types'
+import { searchColor } from '../api'
+import { bookColour, rgb } from '../color'
+import { PIECE_TYPES, type Combination, type Piece } from '../types'
 import type { Wardrobe } from '../useWardrobe'
 import { Combinations } from './Combinations'
 
@@ -23,6 +24,22 @@ export function PieceSheet({ piece, pieces, fits, busy, error, wardrobe, onTryOu
   const ref = useRef<HTMLDialogElement>(null)
   const [pickingWhite, setPickingWhite] = useState(false)
   const a = piece.analysis
+  const chosen = bookColour(piece)
+  const options = a ? (a.nearby ?? a.close) : []
+  // The book's combinations for the colour you chose, when it isn't the photo's own reading.
+  const [chosenCombos, setChosenCombos] = useState<{ id: number; list: Combination[] } | null>(null)
+  const combos = !a || !chosen ? [] : chosen.id === a.main.id ? a.combinations : chosenCombos?.id === chosen.id ? chosenCombos.list : []
+
+  useEffect(() => {
+    if (!a || !chosen || chosen.id === a.main.id) return
+    let cancelled = false
+    searchColor(chosen.name)
+      .then((r) => !cancelled && setChosenCombos({ id: chosen.id, list: r.combinations }))
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [a, chosen])
 
   useEffect(() => {
     const d = ref.current
@@ -53,7 +70,7 @@ export function PieceSheet({ piece, pieces, fits, busy, error, wardrobe, onTryOu
       <div className="sheet-body">
         <div className="sheet-grip" aria-hidden="true" />
         <div className="sheet-head">
-          <h2 id="sheet-title">{a ? a.main.name : 'Your piece'}</h2>
+          <h2 id="sheet-title">{chosen ? chosen.name : 'Your piece'}</h2>
           <button className="icon-button" onClick={() => ref.current?.close()} aria-label="Close">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M6 6l12 12M18 6 6 18" />
@@ -76,7 +93,9 @@ export function PieceSheet({ piece, pieces, fits, busy, error, wardrobe, onTryOu
           )}
           {busy && <span className="photo-status">Finding colour…</span>}
           <figcaption>
-            {pickingWhite ? 'Now tap something white in the photo.' : 'Wrong colour? Tap the fabric in the photo.'}
+            {pickingWhite
+              ? 'Now tap something white in the photo.'
+              : 'Wrong colour? Tap the fabric in the photo. Daylight without flash gives the truest colour.'}
           </figcaption>
         </figure>
 
@@ -86,23 +105,33 @@ export function PieceSheet({ piece, pieces, fits, busy, error, wardrobe, onTryOu
           </p>
         )}
 
-        {a && (
-          <div className="reading">
-            <div className="reading-pair">
-              <span className="reading-swatch" style={{ background: rgb(a.rgb) }} />
-              <span>
-                <small>In your photo</small>
-                {piece.point ? 'Picked where you tapped' : 'Found automatically'}
+        {a && chosen && (
+          <fieldset className="confirm">
+            <legend>Which book colour is closest to your clothes?</legend>
+            <div className="confirm-row">
+              <span className="confirm-photo">
+                <span className="reading-swatch" style={{ background: rgb(a.rgb) }} />
+                <small>{piece.point ? 'Where you tapped' : 'Your photo'}</small>
               </span>
+              {options.map((c, i) => (
+                <button
+                  key={c.id}
+                  className="confirm-option"
+                  aria-pressed={chosen.id === c.id}
+                  onClick={() => wardrobe.chooseColour(piece, c)}
+                >
+                  <span className="reading-swatch" style={{ background: rgb(c.rgb) }} />
+                  <span>{c.name}</span>
+                  {i === 0 && <small>Closest</small>}
+                </button>
+              ))}
             </div>
-            <div className="reading-pair">
-              <span className="reading-swatch" style={{ background: rgb(a.main.rgb) }} />
-              <span>
-                <small>Closest in the book</small>
-                {a.main.name}
-              </span>
-            </div>
-          </div>
+            <p className="confirm-note">
+              {piece.colour
+                ? 'You chose this colour. Matches use it from now on.'
+                : 'Picked from your photo. If another looks closer to the real clothes, tap it.'}
+            </p>
+          </fieldset>
         )}
 
         <div className="sheet-actions">
@@ -123,10 +152,10 @@ export function PieceSheet({ piece, pieces, fits, busy, error, wardrobe, onTryOu
           )}
         </div>
 
-        {a && (
+        {a && chosen && (
           <>
-            <h3>The book pairs {a.main.name} with</h3>
-            <Combinations main={a.main} combinations={a.combinations} pieces={pieces} fits={fits} />
+            <h3>The book pairs {chosen.name} with</h3>
+            <Combinations main={chosen} combinations={combos} pieces={pieces} fits={fits} />
           </>
         )}
 

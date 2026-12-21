@@ -10,7 +10,7 @@ import {
   resizePhoto,
   savePiece,
 } from './storage'
-import type { MatchResult, Piece, PieceType, Point } from './types'
+import type { MatchResult, Piece, PieceType, Point, WadaColor } from './types'
 
 // crypto.randomUUID only exists on https/localhost; phones on the local network use plain http.
 const newId = () =>
@@ -59,7 +59,8 @@ export function useWardrobe() {
     })
     try {
       const analysis = await analyze(piece.image, point, white)
-      if (latest.current[piece.id] === ticket) update(piece.id, { analysis, point, white })
+      // A new reading replaces any colour chosen by eye for the old one.
+      if (latest.current[piece.id] === ticket) update(piece.id, { analysis, point, white, colour: undefined })
     } catch (e) {
       if (latest.current[piece.id] === ticket) setErrors((er) => ({ ...er, [piece.id]: (e as Error).message }))
     } finally {
@@ -75,7 +76,8 @@ export function useWardrobe() {
         if (cancelled) return
         saved.current = new Map(ps.map((p) => [p.id, p]))
         setPieces(ps)
-        ps.filter((p) => !p.analysis).forEach((p) => run(p, p.point, p.white))
+        // Also re-read pieces saved before the app showed nearby colours to choose from.
+        ps.filter((p) => !p.analysis?.nearby).forEach((p) => run(p, p.point, p.white))
       })
       .catch(() => !cancelled && setNotice('Your saved wardrobe couldn’t be opened in this browser.'))
       .finally(() => !cancelled && setLoaded(true))
@@ -147,6 +149,7 @@ export function useWardrobe() {
     dismissNotice: () => setNotice(''),
     addFiles,
     setType: (piece: Piece, type: PieceType) => update(piece.id, { type }),
+    chooseColour: (piece: Piece, colour: WadaColor) => update(piece.id, { colour }),
     pickColour: (piece: Piece, point: Point) => run(piece, point, piece.white),
     fixLighting: (piece: Piece, white: Point) => run(piece, piece.point, white),
     autoPick: (piece: Piece) => run(piece, undefined, piece.white),

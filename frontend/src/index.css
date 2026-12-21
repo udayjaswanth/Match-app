@@ -12,6 +12,7 @@
   --action-ink: #ffffff;
   --match: #437742; /* Cossack Green */
   --no-match: #a62c37; /* Carmine Red */
+  --possible: #9a6a10; /* Raw Sienna, darkened to read as text */
   --radius-card: 14px;
   --radius-control: 999px;
   --tabbar-h: 64px;
@@ -30,6 +31,7 @@
     --action-ink: #0f1a2e;
     --match: #7fbf7d;
     --no-match: #f08a92;
+    --possible: #e3b04f;
     color-scheme: dark;
   }
 }
@@ -728,6 +730,73 @@ main {
   margin-top: 1.75rem;
 }
 
+/* Choosing the book colour by eye: the photo's colour, then the nearest book colours. */
+.confirm {
+  margin: 1rem 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.confirm legend {
+  padding: 0;
+  margin-bottom: 0.6rem;
+  font-weight: 700;
+}
+
+.confirm-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.confirm-photo,
+.confirm-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.4rem 0.2rem;
+  border-radius: 12px;
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.confirm-photo {
+  border-right: 1px solid var(--line);
+  border-radius: 0;
+}
+
+.confirm-option {
+  border: 2px solid transparent;
+}
+
+.confirm-option[aria-pressed='true'] {
+  border-color: var(--action);
+  background: var(--paper);
+}
+
+.confirm-option small,
+.confirm-photo small {
+  font-size: 0.7rem;
+  font-weight: 500;
+}
+
+.confirm-row .reading-swatch {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  max-width: 56px;
+}
+
+.confirm-note {
+  margin: 0.5rem 0 1rem;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
 /* ---------- Combinations: strips like the plates in the book ---------- */
 
 .combos {
@@ -806,6 +875,11 @@ main {
   border-color: var(--no-match);
 }
 
+.verdict.is-possible {
+  border-color: var(--possible);
+  border-style: dashed;
+}
+
 .plate {
   display: flex;
   flex-direction: column;
@@ -868,7 +942,13 @@ main {
   color: var(--no-match);
 }
 
-.verdict:not(.is-match):not(.is-no_match) .verdict-word {
+/* Smaller than a firm answer: it is a "maybe". */
+.is-possible .verdict-word {
+  color: var(--possible);
+  font-size: clamp(1.9rem, 8.5vw, 3rem);
+}
+
+.verdict:not(.is-match):not(.is-no_match):not(.is-possible) .verdict-word {
   font-size: 1.6rem;
 }
 

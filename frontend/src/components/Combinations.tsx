@@ -1,4 +1,4 @@
-import { rgb, textOn } from '../color'
+import { rgb, textOn, bookColour } from '../color'
 import type { Combination, Piece, WadaColor } from '../types'
 
 interface Props {
@@ -36,7 +36,7 @@ export function Combinations({ main, combinations, pieces = [], fits = {} }: Pro
                 <span className="combo-own-photos">
                   In your wardrobe:
                   {own.map((p) => (
-                    <img key={p.id} src={p.image} alt={`Your ${p.analysis?.main.name ?? ''} piece`} />
+                    <img key={p.id} src={p.image} alt={`Your ${bookColour(p)?.name ?? ''} piece`} />
                   ))}
                 </span>
               )}

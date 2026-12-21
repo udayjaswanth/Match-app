@@ -85,7 +85,7 @@ export function WardrobeView({ wardrobe, onTryOutfit }: Props) {
           {!pieces.length && (
             <span className="add-help">
               Take a photo or pick one from your gallery. The main colour is found for you and matched to Sanzo Wada’s
-              colour book.
+              colour book. For the truest colour, use daylight, no flash, and fill the photo with the fabric.
             </span>
           )}
         </label>

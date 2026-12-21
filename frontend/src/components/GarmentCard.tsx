@@ -1,4 +1,4 @@
-import { rgb, textOn } from '../color'
+import { bookColour, rgb, textOn } from '../color'
 import type { Piece } from '../types'
 
 interface Props {
@@ -10,7 +10,7 @@ interface Props {
 
 /** A photo with its book colour underneath, like a swatch card. */
 export function GarmentCard({ piece, busy, error, onOpen }: Props) {
-  const main = piece.analysis?.main
+  const main = bookColour(piece)
   const band = main ? { background: rgb(main.rgb), color: textOn(main.rgb) } : undefined
   const label = main ? `${piece.type}, ${main.name}` : `${piece.type}, ${busy ? 'finding colour' : 'no colour yet'}`
 

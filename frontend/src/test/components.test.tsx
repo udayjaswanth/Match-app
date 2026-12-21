@@ -125,3 +125,42 @@ describe('Combinations', () => {
     expect(screen.getByAltText('Your Sulpher Yellow piece')).toBeInTheDocument()
   })
 })
+
+describe('Possible match', () => {
+  const peach = colour(4, 'Ochraceous Salmon', [216, 163, 123])
+  const cinnamon = colour(5, 'Vinaceous Cinnamon', [238, 167, 140])
+  const shirt: Piece = {
+    ...piece('t', 'Top', peach),
+    analysis: { ...analysis(peach), close: [peach, cinnamon], nearby: [peach, cinnamon] },
+  }
+  const possible: MatchResult = {
+    pairs: [{ a: 't', b: 'b', status: 'possible', same_colour: false, combinations: [279], a_colour: 5, b_colour: 2 }],
+    outfits: [],
+    from_photos: {},
+  }
+
+  it('names the right piece when the server lists the bottom first', () => {
+    const flipped: MatchResult = {
+      ...possible,
+      pairs: [{ a: 'b', b: 't', status: 'possible', same_colour: false, combinations: [279], a_colour: 2, b_colour: 5 }],
+    }
+    const { container } = render(
+      <OutfitView pieces={[shirt, bottom]} result={flipped} pick={{ top: 't', bottom: 'b' }} onPick={vi.fn()} onAddClothes={vi.fn()} />,
+    )
+    expect(within(container.querySelector('.verdict') as HTMLElement).getByText(/Only if your top is really Vinaceous Cinnamon/)).toBeInTheDocument()
+  })
+
+  it('says which piece’s colour decides it', () => {
+    const { container } = render(
+      <OutfitView pieces={[shirt, bottom]} result={possible} pick={{ top: 't', bottom: 'b' }} onPick={vi.fn()} onAddClothes={vi.fn()} />,
+    )
+    const verdict = within(container.querySelector('.verdict') as HTMLElement)
+    expect(verdict.getByText('Possible match')).toBeInTheDocument()
+    expect(verdict.getByText(/Only if your top is really Vinaceous Cinnamon: then they are together in combination 279/)).toBeInTheDocument()
+  })
+
+  it('shows the colour you chose instead of the photo’s reading', () => {
+    render(<GarmentCard piece={{ ...shirt, colour: cinnamon }} busy={false} onOpen={vi.fn()} />)
+    expect(screen.getByRole('button', { name: 'Top, Vinaceous Cinnamon' })).toBeInTheDocument()
+  })
+})

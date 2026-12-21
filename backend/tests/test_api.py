@@ -1,4 +1,5 @@
 import io
+import os
 
 import numpy as np
 import pytest
@@ -142,9 +143,8 @@ def test_matching_is_book_only_for_neutrals():
         {"id": "b", "type": "Bottom", "rgb": list(black.rgb)},
     ]
     body = client.post("/api/match", json={"items": items}).json()
-    assert body["pairs"] == [
-        {"a": "t", "b": "b", "status": "no_match", "same_colour": False, "combinations": []}
-    ]
+    [pair] = body["pairs"]
+    assert pair["status"] == "no_match" and pair["combinations"] == [] and not pair["same_colour"]
     assert body["outfits"] == []
 
 
@@ -168,3 +168,87 @@ def test_match_returns_every_pair():
     items = [{"id": str(i), "type": "Top", "rgb": [10 * i, 50, 90]} for i in range(4)]
     body = client.post("/api/match", json={"items": items}).json()
     assert len(body["pairs"]) == 6
+
+
+def _possible_case():
+    """A colour A whose close alternative A2 goes with B, while A itself does not."""
+    book = get_book()
+    for a in book.colors:
+        close = book.describe(a.rgb)["close"]
+        for a2 in close[1:]:
+            for b in book.colors:
+                if b.id in (a.id, a2.id):
+                    continue
+                b_close = book.describe(b.rgb)["close"]
+                if (
+                    book.why_match([a], [b]) == (False, [])
+                    and book.why_match([a2], [b])[1]
+                    and [c.id for c in b_close] == [b.id]
+                ):
+                    return a, a2, b
+    raise AssertionError("no example in the book")
+
+
+def test_possible_match_when_only_an_alternative_colour_fits():
+    a, a2, b = _possible_case()
+    items = [{"id": "t", "type": "Top", "rgb": list(a.rgb)}, {"id": "b", "type": "Bottom", "rgb": list(b.rgb)}]
+    body = client.post("/api/match", json={"items": items}).json()
+    [pair] = body["pairs"]
+    assert pair["status"] == "possible"
+    assert pair["a_colour"] == a2.id and pair["b_colour"] == b.id
+    assert pair["combinations"]
+    assert body["outfits"] == []  # suggestions use firm matches only
+
+
+def test_confirmed_colour_replaces_the_photo_reading():
+    a, a2, b = _possible_case()
+    items = [
+        {"id": "t", "type": "Top", "rgb": list(a.rgb), "colour_id": a2.id},
+        {"id": "b", "type": "Bottom", "rgb": list(b.rgb)},
+    ]
+    body = client.post("/api/match", json={"items": items}).json()
+    assert body["pairs"][0]["status"] == "match"
+    assert body["outfits"] == [{"top": "t", "bottom": "b", "shoes": None}]
+
+    items[0]["colour_id"] = a.id
+    body = client.post("/api/match", json={"items": items}).json()
+    assert body["pairs"][0]["status"] == "no_match"
+
+
+def test_unknown_confirmed_colour_rejected():
+    items = [{"id": "t", "rgb": [1, 2, 3], "colour_id": 9999}, {"id": "u", "rgb": [1, 2, 3]}]
+    assert client.post("/api/match", json={"items": items}).status_code == 422
+
+
+P3_PROFILE = "/System/Library/ColorSync/Profiles/Display P3.icc"
+
+
+@pytest.mark.skipif(not os.path.exists(P3_PROFILE), reason="needs the Display P3 profile (macOS)")
+def test_display_p3_photo_is_read_in_srgb():
+    """iPhone photos are Display P3: the same orange has different numbers than in sRGB."""
+    from PIL import ImageCms
+
+    srgb = (204, 147, 112)
+    p3 = ImageCms.ImageCmsProfile(P3_PROFILE)
+    img = ImageCms.profileToProfile(Image.new("RGB", (64, 64), srgb), ImageCms.createProfile("sRGB"), p3)
+    assert img.getpixel((0, 0)) != srgb  # the file stores P3 numbers
+    buf = io.BytesIO()
+    img.save(buf, "PNG", icc_profile=p3.tobytes())
+    r = client.post("/api/analyze", files={"file": ("p3.png", buf.getvalue(), "image/png")})
+    assert all(abs(got - want) <= 2 for got, want in zip(r.json()["rgb"], srgb))
+
+
+def test_close_up_of_light_warm_fabric_keeps_its_colour():
+    """A peach t-shirt filling the photo must not be 'corrected' to grey as if it were white."""
+    import numpy as np
+
+    rng = np.random.default_rng(1)
+    shade = 0.8 + 0.25 * np.sin(np.linspace(0, 6, 300))[None, :] * np.cos(np.linspace(0, 4, 300))[:, None]
+    px = np.clip(np.array([215, 160, 122]) * shade[..., None] + rng.normal(0, 6, (300, 300, 3)), 0, 255)
+    buf = io.BytesIO()
+    Image.fromarray(px.astype("uint8")).save(buf, "JPEG", quality=90)
+    body = client.post("/api/analyze", files={"file": ("peach.jpg", buf.getvalue(), "image/jpeg")}).json()
+    assert body["gain"] is None
+    assert body["main"]["name"] != "Neutral Gray"
+    r, g, b = body["rgb"]
+    assert r > g > b  # still warm
