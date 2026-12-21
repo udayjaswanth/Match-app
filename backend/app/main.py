@@ -36,6 +36,8 @@ def _describe(rgb) -> dict:
         "rgb": d["rgb"],
         "main": d["main"].to_dict(),
         "close": [c.to_dict() for c in d["close"]],
+        # The four nearest book colours, for choosing by eye when the photo is off.
+        "nearby": [c.to_dict() for _, c in book.nearest(rgb)[:4]],
         "distance": d["distance"],
         "combinations": book.combinations_for(d["main"]),
     }
@@ -87,6 +89,8 @@ class Piece(BaseModel):
     type: PieceType = "Top"
     id: str = Field(max_length=64)
     rgb: list[Annotated[int, Field(ge=0, le=255)]] = Field(min_length=3, max_length=3)
+    # The book colour you confirmed for this piece; when set, the photo's reading is not used.
+    colour_id: int | None = Field(None, ge=0)
 
 
 class MatchRequest(BaseModel):
@@ -99,27 +103,51 @@ def match(req: MatchRequest) -> dict:
 
     Book only: two pieces go together only when they are the same book colour or appear together
     in one of the book's 348 combinations. There is no extra rule for neutrals.
+
+    Each piece has one main book colour (the confirmed one, or the closest to the photo) and,
+    when the photo sits between colours, close alternatives. A pair is a "match" when the main
+    colours go together, "possible" when only an alternative does (so an uncertain reading is never
+    reported as a firm yes or no), and "no_match" otherwise.
     """
     book = get_book()
     info: dict[str, tuple[Piece, list[WadaColor]]] = {}
     for p in req.items:
-        d = book.describe(p.rgb)
-        info[p.id] = (p, d["close"])
+        if p.colour_id is not None:
+            if p.colour_id >= len(book.colors):
+                raise HTTPException(422, f"Unknown book colour {p.colour_id}.")
+            info[p.id] = (p, [book.get(p.colour_id)])
+        else:
+            info[p.id] = (p, book.describe(p.rgb)["close"])
 
     pieces = list(info.values())
+
+    def verdict(ac: list[WadaColor], bc: list[WadaColor]) -> dict:
+        same, combos = book.why_match(ac[:1], bc[:1])
+        if same or combos:
+            return {"status": "match", "same_colour": same, "combinations": combos,
+                    "a_colour": ac[0].id, "b_colour": bc[0].id}
+        for ca in ac:
+            for cb in bc:
+                same, combos = book.why_match([ca], [cb])
+                if same or combos:
+                    return {"status": "possible", "same_colour": same, "combinations": combos,
+                            "a_colour": ca.id, "b_colour": cb.id}
+        return {"status": "no_match", "same_colour": False, "combinations": [],
+                "a_colour": ac[0].id, "b_colour": bc[0].id}
+
     pairs = []
+    status: dict[tuple[str, str], str] = {}
     for i, (a, ac) in enumerate(pieces):
         for b, bc in pieces[i + 1 :]:
-            shared = book.shares(ac, bc)
-            if len(pieces) > 2 and (a.type == b.type or not shared):
-                continue
-            status = "match" if shared else "no_match"
-            pairs.append({"a": a.id, "b": b.id, "status": status})
+            v = verdict(ac, bc)
+            status[(a.id, b.id)] = status[(b.id, a.id)] = v["status"]
+            pairs.append({"a": a.id, "b": b.id, **v})
 
     def goes(a, b) -> bool:
-        return book.shares(a[1], b[1])
+        return status[(a[0].id, b[0].id)] == "match"
 
     by_type = lambda t: [x for x in pieces if x[0].type == t]  # noqa: E731
+    # Suggested outfits use firm matches only.
     outfits = []
     for top in by_type("Top"):
         for bottom in by_type("Bottom"):
@@ -143,7 +171,7 @@ def match(req: MatchRequest) -> dict:
             own = [
                 q.id
                 for q, q_close in pieces
-                if q.id != p.id and q_close[0].id != main.id and any(c.id in partner_ids for c in q_close)
+                if q.id != p.id and q_close[0].id != main.id and q_close[0].id in partner_ids
             ]
             if own:
                 fits[str(combo["id"])] = own

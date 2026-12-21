@@ -99,11 +99,24 @@ cd backend && uv run pytest
 cd frontend && npm test
 ```
 
+### Colour accuracy
+
+To measure how often photos are read as the right book colour, put your photos in a folder with a
+`labels.csv` (`file,colour`, where `colour` is the book colour you judge correct by eye) and run:
+
+```bash
+cd backend && uv run python scripts/accuracy.py ~/match-photos
+```
+
+It reports the exact-colour rate and how often the right colour is among the choices the app shows.
+Photos are read on your computer only. Take each piece in daylight and in room light to see the
+difference lighting makes.
+
 ## API
 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/colors` | All 159 book colours |
 | GET | `/api/colors/search?q=navy` | A colour name or hex code → nearest book colour and its combinations |
-| POST | `/api/analyze` | Photo (`file`), optional `x`,`y` tap and `white_x`,`white_y` (0–1) → colour, book colour, combinations |
-| POST | `/api/match` | Your pieces → which pairs match, possible outfits, and which photos fit each combination |
+| POST | `/api/analyze` | Photo (`file`), optional `x`,`y` tap and `white_x`,`white_y` (0–1) → colour, book colour, close and nearby colours, combinations. Photos with a colour profile (iPhone Display P3) are converted to sRGB first |
+| POST | `/api/match` | Your pieces (with an optional confirmed `colour_id`) → each pair as `match`, `possible` (only a close alternative colour fits) or `no_match`, suggested outfits (firm matches only), and which photos fit each combination |

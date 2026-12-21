@@ -117,11 +117,17 @@ class ColorBook:
         return out
 
     @staticmethod
-    def shares(a_close: list[WadaColor], b_close: list[WadaColor]) -> bool:
+    def why_match(a_close: list[WadaColor], b_close: list[WadaColor]) -> tuple[bool, list[int]]:
+        """(same book colour?, ids of book combinations that contain both pieces)."""
+        same = bool({c.id for c in a_close} & {c.id for c in b_close})
+        combos = {n for c in a_close for n in c.combinations} & {n for c in b_close for n in c.combinations}
+        return same, sorted(combos)
+
+    @classmethod
+    def shares(cls, a_close: list[WadaColor], b_close: list[WadaColor]) -> bool:
         """True when two pieces are the same book colour or appear in a shared combination."""
-        b_ids = {c.id for c in b_close}
-        b_combos = {n for c in b_close for n in c.combinations}
-        return any(c.id in b_ids or any(n in b_combos for n in c.combinations) for c in a_close)
+        same, combos = cls.why_match(a_close, b_close)
+        return same or bool(combos)
 
     def resolve(self, query: str) -> WadaColor | None:
         """Turn a book colour name, a hex code or an everyday colour name into a book colour."""

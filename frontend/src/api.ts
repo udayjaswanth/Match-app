@@ -45,7 +45,7 @@ export async function analyze(image: string, point?: Point, white?: Point): Prom
 export function match(pieces: Piece[]): Promise<MatchResult> {
   const items = pieces
     .filter((p) => p.analysis)
-    .map((p) => ({ id: p.id, type: p.type, rgb: p.analysis!.rgb }))
+    .map((p) => ({ id: p.id, type: p.type, rgb: p.analysis!.rgb, colour_id: p.colour?.id }))
   return request<MatchResult>('/api/match', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
