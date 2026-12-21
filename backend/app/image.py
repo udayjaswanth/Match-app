@@ -56,7 +56,8 @@ def kmeans(points: np.ndarray, k: int, n_init: int = 3, iters: int = 40, seed: i
         inertia = float(((points - centres[labels]) ** 2).sum())
         if best is None or inertia < best[0]:
             best = (inertia, labels, centres)
-    assert best is not None
+    if best is None:
+        raise ValueError("n_init must be at least 1")
     return best[1], best[2]
 
 
