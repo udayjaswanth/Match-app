@@ -28,6 +28,7 @@ jobs:
     steps:
       - name: Check the API address is set
         if: ${{ vars.API_URL == '' }}
+        working-directory: .
         run: |
           echo "::error::Set the repository variable API_URL to the Vercel API address before deploying."
           exit 1
