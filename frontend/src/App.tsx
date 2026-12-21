@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { OutfitView } from './components/OutfitView'
 import { SearchView } from './components/SearchView'
 import { TabBar, type Tab } from './components/TabBar'
@@ -32,14 +32,27 @@ export default function App() {
       </header>
 
       {wardrobe.notice && (
-        <p className="notice" role="alert">
-          {wardrobe.notice}
-        </p>
+        <div className="notice" role="alert">
+          <p>{wardrobe.notice}</p>
+          <button className="link" onClick={wardrobe.dismissNotice}>
+            OK
+          </button>
+        </div>
       )}
 
-      <main>
-        {tab === 'wardrobe' && <WardrobeView wardrobe={wardrobe} onTryOutfit={tryOutfit} />}
-        {tab === 'outfit' && (
+      {wardrobe.removed && (
+        <UndoToast
+          key={wardrobe.removed.map((p) => p.id).join()}
+          count={wardrobe.removed.length}
+          onUndo={wardrobe.undoRemove}
+          onDone={wardrobe.forgetRemoved}
+        />
+      )}
+
+      <main aria-busy={!wardrobe.loaded}>
+        {!wardrobe.loaded && <p className="loading">Opening your wardrobe…</p>}
+        {wardrobe.loaded && tab === 'wardrobe' && <WardrobeView wardrobe={wardrobe} onTryOutfit={tryOutfit} />}
+        {wardrobe.loaded && tab === 'outfit' && (
           <OutfitView
             pieces={wardrobe.pieces.filter(ready)}
             result={wardrobe.result}
@@ -48,8 +61,22 @@ export default function App() {
             onAddClothes={() => setTab('wardrobe')}
           />
         )}
-        {tab === 'search' && <SearchView pieces={wardrobe.pieces.filter(ready)} />}
+        {wardrobe.loaded && tab === 'search' && <SearchView pieces={wardrobe.pieces.filter(ready)} />}
       </main>
+    </div>
+  )
+}
+
+/** "Removed" with a way back, shown for a few seconds above the tab bar. */
+function UndoToast({ count, onUndo, onDone }: { count: number; onUndo: () => void; onDone: () => void }) {
+  useEffect(() => {
+    const t = setTimeout(onDone, 6000)
+    return () => clearTimeout(t)
+  }, [onDone])
+  return (
+    <div className="toast" role="status">
+      <span>{count === 1 ? 'Piece removed' : `${count} pieces removed`}</span>
+      <button onClick={onUndo}>Undo</button>
     </div>
   )
 }

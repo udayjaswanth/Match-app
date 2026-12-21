@@ -40,8 +40,12 @@ export interface Point {
 export interface Piece {
   id: string
   type: PieceType
-  /** Resized JPEG of the photo, kept on this device. */
+  /** Address of the photo for showing it on screen (made from `photo`). */
   image: string
+  /** The resized JPEG itself, saved in this browser's IndexedDB. */
+  photo?: Blob
+  /** When it was added, for newest-first order. */
+  added?: number
   /** Where the user tapped the fabric; absent means the server picks the main colour. */
   point?: Point
   /** Where the user tapped something white, to fix the lighting. */

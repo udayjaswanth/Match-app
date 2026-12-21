@@ -1,10 +1,64 @@
-import type { Piece } from './types'
+/**
+ * Your wardrobe lives in this browser's IndexedDB: photos are kept as image files (not text),
+ * so there is room for thousands of pieces. Nothing is sent anywhere to be stored.
+ */
+import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
+import type { Piece, PieceType, Point } from './types'
+import { PIECE_TYPES } from './types'
 
-const KEY = 'wardrobe-v2'
+const DB_NAME = 'match-app'
+const STORE = 'pieces'
+/** Where wardrobes were kept before IndexedDB; moved over once, then removed. */
+const LEGACY_KEY = 'wardrobe-v2'
 const MAX_SIDE = 800
 
-/** Shrink a photo so it uploads quickly and fits in local storage. */
-export async function resizePhoto(file: File): Promise<string> {
+interface StoredPiece {
+  id: string
+  type: PieceType
+  photo: Blob
+  added: number
+  point?: Point
+  white?: Point
+  analysis?: Piece['analysis']
+}
+
+interface WardrobeDB extends DBSchema {
+  pieces: { key: string; value: StoredPiece }
+}
+
+let opening: Promise<IDBPDatabase<WardrobeDB>> | null = null
+const db = () =>
+  (opening ??= openDB<WardrobeDB>(DB_NAME, 1, {
+    upgrade(d) {
+      d.createObjectStore(STORE, { keyPath: 'id' })
+    },
+  }))
+
+const toPiece = (s: StoredPiece): Piece => ({
+  id: s.id,
+  type: s.type,
+  added: s.added,
+  photo: s.photo,
+  image: URL.createObjectURL(s.photo),
+  point: s.point,
+  white: s.white,
+  analysis: s.analysis,
+})
+
+const toStored = (p: Piece): StoredPiece => ({
+  id: p.id,
+  type: p.type,
+  added: p.added ?? Date.now(),
+  photo: p.photo!,
+  point: p.point,
+  white: p.white,
+  analysis: p.analysis,
+})
+
+const dataUrlToBlob = async (url: string) => (await fetch(url)).blob()
+
+/** Shrink a photo so it uploads quickly and takes little room. */
+export async function resizePhoto(file: File): Promise<Blob> {
   const bitmap = await createImageBitmap(file).catch(() => {
     throw new Error('That photo couldn’t be opened. Try a JPG or PNG.')
   })
@@ -14,23 +68,123 @@ export async function resizePhoto(file: File): Promise<string> {
   canvas.height = Math.round(bitmap.height * k)
   canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
   bitmap.close()
-  return canvas.toDataURL('image/jpeg', 0.8)
+  return new Promise((resolve, reject) =>
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('That photo couldn’t be saved.'))), 'image/jpeg', 0.8),
+  )
 }
 
-export function loadPieces(): Piece[] {
-  try {
-    return JSON.parse(localStorage.getItem(KEY) ?? '[]') as Piece[]
-  } catch {
-    return []
-  }
+/** A piece made from a new photo, ready to show and save. */
+export function newPiece(id: string, type: PieceType, photo: Blob): Piece {
+  return { id, type, photo, added: Date.now(), image: URL.createObjectURL(photo) }
 }
 
-/** Returns false when the browser refused to save (usually storage is full). */
-export function savePieces(pieces: Piece[]): boolean {
+/** Copy a wardrobe saved by the older version of the app (in localStorage) into IndexedDB. */
+async function moveOldWardrobe() {
+  const raw = localStorage.getItem(LEGACY_KEY)
+  if (!raw) return
+  let old: Piece[]
   try {
-    localStorage.setItem(KEY, JSON.stringify(pieces))
-    return true
+    old = JSON.parse(raw) as Piece[]
   } catch {
-    return false
+    return
   }
+  const now = Date.now()
+  const rows: StoredPiece[] = await Promise.all(
+    old.map(async (p, i) => ({
+      id: p.id,
+      type: p.type,
+      photo: await dataUrlToBlob(p.image),
+      added: now - i, // keeps the old order, newest first
+      point: p.point,
+      white: p.white,
+      analysis: p.analysis,
+    })),
+  )
+  const tx = (await db()).transaction(STORE, 'readwrite')
+  await Promise.all([...rows.map((r) => tx.store.put(r)), tx.done])
+  // Only forget the old copy once every piece is safely stored.
+  localStorage.removeItem(LEGACY_KEY)
+}
+
+/** Every saved piece, newest first. */
+export async function loadPieces(): Promise<Piece[]> {
+  await moveOldWardrobe()
+  const rows = await (await db()).getAll(STORE)
+  return rows.sort((a, b) => b.added - a.added).map(toPiece)
+}
+
+export async function savePiece(p: Piece) {
+  await (await db()).put(STORE, toStored(p))
+}
+
+export async function deletePiece(id: string) {
+  await (await db()).delete(STORE, id)
+}
+
+/** Ask the browser not to clear the wardrobe when the device runs low on space. */
+export function askToKeepWardrobe() {
+  navigator.storage?.persist?.().catch(() => {})
+}
+
+// ---------- Backup file ----------
+
+const BACKUP_APP = 'match-app'
+
+async function blobToDataUrl(b: Blob): Promise<string> {
+  const bytes = new Uint8Array(await b.arrayBuffer())
+  let text = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return `data:${b.type || 'image/jpeg'};base64,${btoa(text)}`
+}
+
+/** One file holding every photo, its type and where you tapped, to keep or move to another device. */
+export async function makeBackup(pieces: Piece[]): Promise<Blob> {
+  const items = await Promise.all(
+    pieces.map(async (p) => ({
+      id: p.id,
+      type: p.type,
+      point: p.point,
+      white: p.white,
+      image: await blobToDataUrl(p.photo!),
+    })),
+  )
+  return new Blob([JSON.stringify({ app: BACKUP_APP, version: 1, pieces: items })], { type: 'application/json' })
+}
+
+const isPoint = (v: unknown): v is Point =>
+  typeof v === 'object' &&
+  v !== null &&
+  [(v as Point).x, (v as Point).y].every((n) => typeof n === 'number' && n >= 0 && n <= 1)
+
+/**
+ * Read a backup file. Colours are not taken from the file: each photo is checked again,
+ * so a hand-edited file can't put wrong results in your wardrobe.
+ */
+export async function readBackup(file: File): Promise<Piece[]> {
+  let data: { app?: string; pieces?: unknown[] }
+  try {
+    data = JSON.parse(await file.text())
+  } catch {
+    throw new Error('That file isn’t a wardrobe backup.')
+  }
+  if (data?.app !== BACKUP_APP || !Array.isArray(data.pieces)) throw new Error('That file isn’t a wardrobe backup.')
+  const now = Date.now()
+  const pieces: Piece[] = []
+  for (const [i, raw] of data.pieces.entries()) {
+    const item = raw as Record<string, unknown>
+    if (typeof item?.id !== 'string' || item.id.length > 64) continue
+    if (typeof item.image !== 'string' || !item.image.startsWith('data:image/')) continue
+    const photo = await dataUrlToBlob(item.image)
+    pieces.push({
+      id: item.id,
+      type: PIECE_TYPES.includes(item.type as PieceType) ? (item.type as PieceType) : 'Other',
+      photo,
+      added: now - i,
+      image: URL.createObjectURL(photo),
+      point: isPoint(item.point) ? item.point : undefined,
+      white: isPoint(item.white) ? item.white : undefined,
+    })
+  }
+  if (!pieces.length) throw new Error('That backup has no photos in it.')
+  return pieces
 }

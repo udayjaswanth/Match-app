@@ -144,9 +144,99 @@ main {
 }
 
 .notice {
-  max-width: 64rem;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  max-width: 62rem;
   margin: 0.75rem auto 0;
-  padding: 0 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  border-left: 4px solid var(--no-match);
+}
+
+.notice p {
+  margin: 0;
+}
+
+.loading {
+  color: var(--ink-soft);
+  padding-top: 2rem;
+}
+
+/* Undo, floating just above the tab bar. */
+.toast {
+  position: fixed;
+  z-index: 20;
+  left: 50%;
+  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 0.75rem);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 0.7rem 0.7rem 0.7rem 1.1rem;
+  border-radius: var(--radius-control);
+  background: var(--ink);
+  color: var(--paper);
+  white-space: nowrap;
+  animation: toast-in 0.2s ease-out;
+}
+
+.toast button {
+  padding: 0.35rem 0.9rem;
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+@keyframes toast-in {
+  from {
+    transform: translate(-50%, 12px);
+    opacity: 0;
+  }
+}
+
+@media (min-width: 52rem) {
+  .toast {
+    bottom: 1.5rem;
+  }
+}
+
+.wardrobe-tools {
+  margin-top: 2.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+.wardrobe-tools p {
+  margin: 0 0 0.6rem;
+}
+
+.wardrobe-tools div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.5rem;
+}
+
+.wardrobe-tools label {
+  position: relative;
+  cursor: pointer;
+}
+
+.wardrobe-tools label:focus-within {
+  outline: 3px solid var(--action);
+  outline-offset: 2px;
+}
+
+.wardrobe-tools input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
 }
 
 .link {

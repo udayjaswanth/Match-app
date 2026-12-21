@@ -29,6 +29,23 @@ export function WardrobeView({ wardrobe, onTryOutfit }: Props) {
     wardrobe.addFiles(files, filter === 'All' ? 'Top' : filter)
   }
 
+  const [restored, setRestored] = useState<number | null>(null)
+
+  const saveBackup = async () => {
+    const url = URL.createObjectURL(await wardrobe.backup())
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `wardrobe-${new Date().toISOString().slice(0, 10)}.json`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  const onRestore = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (file) setRestored(await wardrobe.restore(file))
+  }
+
   const clearAll = () => {
     if (!confirmClear) {
       setConfirmClear(true)
@@ -43,11 +60,6 @@ export function WardrobeView({ wardrobe, onTryOutfit }: Props) {
     <section className="view" aria-labelledby="wardrobe-title">
       <div className="view-head">
         <h2 id="wardrobe-title">Wardrobe</h2>
-        {pieces.length > 0 && (
-          <button className="link danger" onClick={clearAll}>
-            {confirmClear ? 'Tap again to delete everything' : 'Delete all'}
-          </button>
-        )}
       </div>
 
       {pieces.length > 0 && (
@@ -85,6 +97,35 @@ export function WardrobeView({ wardrobe, onTryOutfit }: Props) {
       {pieces.length > 0 && shown.length === 0 && (
         <p className="empty">No {PLURAL[filter].toLowerCase()} yet. Add one with the tile above.</p>
       )}
+
+      <footer className="wardrobe-tools">
+        <p>Your photos are kept only on this device.</p>
+        <div>
+          {pieces.length > 0 && (
+            <button className="link" onClick={saveBackup}>
+              Save a backup
+            </button>
+          )}
+          <label className="link">
+            <input type="file" accept="application/json,.json" onChange={onRestore} />
+            Restore a backup
+          </label>
+          {pieces.length > 0 && (
+            <button className="link danger" onClick={clearAll}>
+              {confirmClear ? 'Tap again to delete everything' : 'Delete all'}
+            </button>
+          )}
+        </div>
+        {restored !== null && (
+          <p role="status">
+            {restored === 0
+              ? 'Nothing new to add.'
+              : restored === 1
+                ? 'Added 1 piece. Its colour is being found again.'
+                : `Added ${restored} pieces. Their colours are being found again.`}
+          </p>
+        )}
+      </footer>
 
       {open && (
         <PieceSheet
