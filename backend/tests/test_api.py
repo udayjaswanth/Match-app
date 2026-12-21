@@ -142,3 +142,19 @@ def test_matching_is_book_only_for_neutrals():
     body = client.post("/api/match", json={"items": items}).json()
     assert body["pairs"] == [{"a": "t", "b": "b", "status": "no_match"}]
     assert body["outfits"] == []
+
+
+def test_decompression_bomb_rejected():
+    # A tiny PNG whose header claims a huge image.
+    buf = io.BytesIO()
+    Image.new("L", (9000, 9000)).save(buf, "PNG")
+    r = client.post("/api/analyze", files={"file": ("big.png", buf.getvalue(), "image/png")})
+    assert r.status_code == 422
+
+
+def test_match_limits():
+    too_many = [{"id": str(i), "type": "Top", "rgb": [1, 2, 3]} for i in range(101)]
+    assert client.post("/api/match", json={"items": too_many}).status_code == 422
+    bad_rgb = [{"id": "a", "type": "Top", "rgb": [300, 0, 0]}]
+    assert client.post("/api/match", json={"items": bad_rgb}).status_code == 422
+    assert client.get("/api/colors/search", params={"q": "x" * 101}).status_code == 422

@@ -1,0 +1,77 @@
+# Runs on every pull request and on every push to main.
+# Make these checks "required" in branch protection so nothing merges into main unless they pass.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend tests + security
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: uv sync --locked
+      - name: requirements.txt (used by Vercel) matches uv.lock
+        run: |
+          uv export --no-hashes --no-dev --no-emit-project -q -o /tmp/req.txt
+          diff <(grep -v '^#' requirements.txt) <(grep -v '^#' /tmp/req.txt)
+      - name: Unit tests
+        run: uv run pytest -q
+      - name: Security lint (bandit)
+        run: uvx bandit -q -r app
+      - name: Known vulnerabilities in Python packages (pip-audit)
+        run: |
+          uv export --no-hashes --no-dev -q > /tmp/requirements.txt
+          uvx pip-audit -r /tmp/requirements.txt
+
+  frontend:
+    name: Front end tests + security
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Unit tests
+        run: npm test
+      - name: Type-check and build
+        run: npm run build
+      - name: Known vulnerabilities in npm packages
+        run: npm audit --audit-level=high
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

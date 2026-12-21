@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -15,6 +15,7 @@ from .colors import WadaColor, get_book
 from .image import ImageError, analyse
 
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
+MAX_PIECES = 100
 PieceType = Literal["Top", "Bottom", "Shoes", "Other"]
 
 app = FastAPI(title="Match app API", version="0.1.0")
@@ -51,7 +52,7 @@ def list_colors() -> list[dict]:
 
 
 @app.get("/api/colors/search")
-def search_color(q: str) -> dict:
+def search_color(q: Annotated[str, Query(max_length=100)]) -> dict:
     book = get_book()
     color = book.resolve(q)
     if color is None:
@@ -83,13 +84,13 @@ async def analyze_photo(
 
 
 class Piece(BaseModel):
-    id: str
     type: PieceType = "Top"
-    rgb: list[int] = Field(min_length=3, max_length=3)
+    id: str = Field(max_length=64)
+    rgb: list[Annotated[int, Field(ge=0, le=255)]] = Field(min_length=3, max_length=3)
 
 
 class MatchRequest(BaseModel):
-    items: list[Piece]
+    items: list[Piece] = Field(max_length=MAX_PIECES)
 
 
 @app.post("/api/match")

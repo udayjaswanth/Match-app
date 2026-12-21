@@ -59,10 +59,44 @@ cd ../backend && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 The backend serves the built front end from `frontend/dist` when it exists.
 
+## Deployment
+
+| Part | Where | How |
+| --- | --- | --- |
+| Website | GitHub Pages (`https://<owner>.github.io/Match-app/`) | `.github/workflows/pages.yml` builds `frontend/` and deploys it on every push to `main` |
+| API | Vercel (free) | Vercel runs `backend/api/index.py` as a Python function; settings in `backend/vercel.json` |
+
+One-time setup, **before merging into `main`**:
+
+1. **Vercel:** create a project from this repository with **Root Directory = `backend`**.
+   Add the environment variable `CORS_ORIGINS=https://<owner>.github.io` and deploy.
+   Note the address, e.g. `https://match-app-api.vercel.app`, and check `/api/health` returns `{"status":"ok"}`.
+2. **GitHub repository settings:**
+   - Settings → Secrets and variables → Actions → **Variables** → `API_URL` = the Vercel address (no trailing slash).
+   - Settings → Pages → Source → **GitHub Actions**.
+3. Merge. The Pages workflow builds the site with that API address and publishes it.
+
+Vercel reads `backend/requirements.txt`; after changing Python packages run
+`uv export --no-hashes --no-dev --no-emit-project -o requirements.txt` in `backend/` (CI checks it matches `uv.lock`).
+
+## Checks on every pull request
+
+Set these as **required status checks** on `main` (Settings → Branches / Rulesets) so nothing merges unless they pass:
+
+| Check | What it does |
+| --- | --- |
+| Backend tests + security | pytest, bandit (Python security lint), pip-audit (known vulnerable packages) |
+| Front end tests + security | lint, Vitest unit tests, type-check + build, `npm audit` |
+| Secret scan | gitleaks: no passwords or keys committed |
+| CodeQL | GitHub's code security analysis for Python and TypeScript |
+
+Dependabot opens weekly pull requests for dependency and security updates.
+
 ## Tests
 
 ```bash
 cd backend && uv run pytest
+cd frontend && npm test
 ```
 
 ## API

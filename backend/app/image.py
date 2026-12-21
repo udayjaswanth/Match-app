@@ -7,11 +7,13 @@ from dataclasses import dataclass
 
 import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
-from sklearn.cluster import KMeans
 
 from .colors import rgb_to_lab
 
 MAX_SIDE = 600
+# Refuse images that would decode into huge pixel buffers ("decompression bombs").
+MAX_PIXELS = 40_000_000
+Image.MAX_IMAGE_PIXELS = MAX_PIXELS
 CLUSTERS = 6
 SAMPLE_LIMIT = 30_000
 # A colour group holding more than this share of the photo's edge pixels is background.
@@ -32,6 +34,32 @@ NEUTRAL_CHROMA = 8
 LIT_PERCENTILES = (65, 92)
 
 
+def kmeans(points: np.ndarray, k: int, n_init: int = 3, iters: int = 40, seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
+    """k-means with k-means++ starts; returns (labels, centres) of the best of n_init runs.
+
+    Plain NumPy, so the backend stays small enough for serverless hosting.
+    """
+    rng = np.random.default_rng(seed)
+    best: tuple[float, np.ndarray, np.ndarray] | None = None
+    for _ in range(n_init):
+        centres = points[[rng.integers(len(points))]]
+        for _ in range(1, k):
+            d2 = ((points[:, None, :] - centres[None]) ** 2).sum(-1).min(1)
+            centres = np.vstack([centres, points[rng.choice(len(points), p=d2 / d2.sum())]])
+        for _ in range(iters):
+            labels = ((points[:, None, :] - centres[None]) ** 2).sum(-1).argmin(1)
+            new = np.array([points[labels == j].mean(0) if np.any(labels == j) else centres[j] for j in range(k)])
+            if np.allclose(new, centres):
+                break
+            centres = new
+        labels = ((points[:, None, :] - centres[None]) ** 2).sum(-1).argmin(1)
+        inertia = float(((points - centres[labels]) ** 2).sum())
+        if best is None or inertia < best[0]:
+            best = (inertia, labels, centres)
+    assert best is not None
+    return best[1], best[2]
+
+
 class ImageError(ValueError):
     """The photo could not be used; the message is safe to show the user."""
 
@@ -48,8 +76,11 @@ class Analysis:
 def load_image(data: bytes) -> np.ndarray:
     try:
         img = Image.open(io.BytesIO(data))
+        if img.width * img.height > MAX_PIXELS:
+            raise ImageError("That photo is too large. Try one under 40 megapixels.")
+        img.draft("RGB", (MAX_SIDE * 2, MAX_SIDE * 2))  # decode JPEGs at reduced size: faster, less memory
         img = ImageOps.exif_transpose(img)
-    except (UnidentifiedImageError, OSError) as exc:
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
         raise ImageError("That photo couldn't be opened. Try a JPG or PNG.") from exc
     if img.mode in ("RGBA", "LA", "P"):
         img = img.convert("RGBA")
@@ -114,8 +145,7 @@ def dominant_colour(px: np.ndarray) -> tuple[np.ndarray, list[dict]]:
     sample, s_border, s_weight = flat[idx], flat_border[idx], flat_weight[idx]
 
     k = min(CLUSTERS, len(np.unique(sample, axis=0)))
-    km = KMeans(n_clusters=k, n_init=3, random_state=0).fit(rgb_to_lab(sample))
-    labels = km.labels_
+    labels, centres = kmeans(rgb_to_lab(sample), k)
     n_border = max(1, int(s_border.sum()))
 
     palette = []
@@ -136,7 +166,6 @@ def dominant_colour(px: np.ndarray) -> tuple[np.ndarray, list[dict]]:
 
     # Join the garment's lit and shaded parts: other clusters of the same hue (or, for a neutral
     # garment, other neutrals of similar lightness).
-    centres = km.cluster_centers_
     def chroma(c):
         return float(np.hypot(c[1], c[2]))
     def hue(c):
