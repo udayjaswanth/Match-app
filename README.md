@@ -64,7 +64,7 @@ The backend serves the built front end from `frontend/dist` when it exists.
 | Part | Where | How |
 | --- | --- | --- |
 | Website | GitHub Pages (`https://<owner>.github.io/Match-app/`) | `.github/workflows/pages.yml` builds `frontend/` and deploys it on every push to `main` |
-| API | Vercel (free) | Vercel runs `backend/api/index.py` as a Python function; settings in `backend/vercel.json` |
+| API | Vercel (free) | Vercel's FastAPI preset serves the `app` exposed in `backend/index.py` |
 
 One-time setup, **before merging into `main`**:
 
