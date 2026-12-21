@@ -10,6 +10,8 @@ const DB_NAME = 'match-app'
 const STORE = 'pieces'
 /** Where wardrobes were kept before IndexedDB; moved over once, then removed. */
 const LEGACY_KEY = 'wardrobe-v2'
+/** Where the very first (plain HTML) version of the app kept them: `{ img, type }` per piece. */
+const FIRST_VERSION_KEY = 'wardrobe'
 const MAX_SIDE = 800
 
 interface StoredPiece {
@@ -81,19 +83,26 @@ export function newPiece(id: string, type: PieceType, photo: Blob): Piece {
   return { id, type, photo, added: Date.now(), image: URL.createObjectURL(photo) }
 }
 
-/** Copy a wardrobe saved by the older version of the app (in localStorage) into IndexedDB. */
-async function moveOldWardrobe() {
-  const raw = localStorage.getItem(LEGACY_KEY)
-  if (!raw) return
-  let old: Piece[]
+const readJson = <T>(key: string): T[] | null => {
+  const raw = localStorage.getItem(key)
+  if (!raw) return null
   try {
-    old = JSON.parse(raw) as Piece[]
+    const v = JSON.parse(raw)
+    return Array.isArray(v) ? (v as T[]) : []
   } catch {
-    return
+    return []
   }
+}
+
+/** Copy wardrobes saved by older versions of the app (in localStorage) into IndexedDB. */
+async function moveOldWardrobe() {
+  const v2 = readJson<Piece>(LEGACY_KEY)
+  const first = readJson<{ img?: unknown; type?: unknown }>(FIRST_VERSION_KEY)
+  if (!v2 && !first) return
   const now = Date.now()
-  const rows: StoredPiece[] = await Promise.all(
-    old.map(async (p, i) => ({
+  const rows: StoredPiece[] = []
+  for (const [i, p] of (v2 ?? []).entries()) {
+    rows.push({
       id: p.id,
       type: p.type,
       photo: await dataUrlToBlob(p.image),
@@ -101,12 +110,25 @@ async function moveOldWardrobe() {
       point: p.point,
       white: p.white,
       analysis: p.analysis,
-    })),
-  )
-  const tx = (await db()).transaction(STORE, 'readwrite')
-  await Promise.all([...rows.map((r) => tx.store.put(r)), tx.done])
-  // Only forget the old copy once every piece is safely stored.
+    })
+  }
+  // The first version listed pieces oldest first and kept no colour results: they are read again.
+  const firstValid = (first ?? []).filter((p) => typeof p.img === 'string' && p.img.startsWith('data:image/'))
+  for (const [i, p] of firstValid.entries()) {
+    rows.push({
+      id: `first-${now}-${i}`,
+      type: PIECE_TYPES.includes(p.type as PieceType) ? (p.type as PieceType) : 'Other',
+      photo: await dataUrlToBlob(p.img as string),
+      added: now - 100_000 - (firstValid.length - i),
+    })
+  }
+  if (rows.length) {
+    const tx = (await db()).transaction(STORE, 'readwrite')
+    await Promise.all([...rows.map((r) => tx.store.put(r)), tx.done])
+  }
+  // Only forget the old copies once every piece is safely stored.
   localStorage.removeItem(LEGACY_KEY)
+  localStorage.removeItem(FIRST_VERSION_KEY)
 }
 
 /** Every saved piece, newest first. */
