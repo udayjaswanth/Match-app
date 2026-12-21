@@ -107,14 +107,21 @@ def match(req: MatchRequest) -> dict:
         info[p.id] = (p, d["close"])
 
     pieces = list(info.values())
+    # Every pair, with the book's reason when it matches: the same colour, or the combinations
+    # (by number in the book) that contain both.
     pairs = []
     for i, (a, ac) in enumerate(pieces):
         for b, bc in pieces[i + 1 :]:
-            shared = book.shares(ac, bc)
-            if len(pieces) > 2 and (a.type == b.type or not shared):
-                continue
-            status = "match" if shared else "no_match"
-            pairs.append({"a": a.id, "b": b.id, "status": status})
+            same, combos = book.why_match(ac, bc)
+            pairs.append(
+                {
+                    "a": a.id,
+                    "b": b.id,
+                    "status": "match" if same or combos else "no_match",
+                    "same_colour": same,
+                    "combinations": combos,
+                }
+            )
 
     def goes(a, b) -> bool:
         return book.shares(a[1], b[1])

@@ -94,7 +94,9 @@ def test_match_pairs_and_outfits():
         {"id": "b", "type": "Bottom", "rgb": partner["rgb"]},
     ]
     body = client.post("/api/match", json={"items": items}).json()
-    assert body["pairs"] == [{"a": "t", "b": "b", "status": "match"}]
+    (pair,) = body["pairs"]
+    assert (pair["a"], pair["b"], pair["status"]) == ("t", "b", "match")
+    assert book.combinations_for(a)[0]["id"] in pair["combinations"]
     assert body["outfits"] == [{"top": "t", "bottom": "b", "shoes": None}]
     combo_id = str(book.combinations_for(a)[0]["id"])
     assert "b" in body["from_photos"]["t"][combo_id]
@@ -140,7 +142,9 @@ def test_matching_is_book_only_for_neutrals():
         {"id": "b", "type": "Bottom", "rgb": list(black.rgb)},
     ]
     body = client.post("/api/match", json={"items": items}).json()
-    assert body["pairs"] == [{"a": "t", "b": "b", "status": "no_match"}]
+    assert body["pairs"] == [
+        {"a": "t", "b": "b", "status": "no_match", "same_colour": False, "combinations": []}
+    ]
     assert body["outfits"] == []
 
 
@@ -158,3 +162,9 @@ def test_match_limits():
     bad_rgb = [{"id": "a", "type": "Top", "rgb": [300, 0, 0]}]
     assert client.post("/api/match", json={"items": bad_rgb}).status_code == 422
     assert client.get("/api/colors/search", params={"q": "x" * 101}).status_code == 422
+
+
+def test_match_returns_every_pair():
+    items = [{"id": str(i), "type": "Top", "rgb": [10 * i, 50, 90]} for i in range(4)]
+    body = client.post("/api/match", json={"items": items}).json()
+    assert len(body["pairs"]) == 6

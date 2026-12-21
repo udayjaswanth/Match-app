@@ -1,6 +1,5 @@
+import { rgb, textOn } from '../color'
 import type { Combination, Piece, WadaColor } from '../types'
-import { OutfitFigure } from './OutfitFigure'
-import { rgb } from '../color'
 
 interface Props {
   main: WadaColor
@@ -11,39 +10,40 @@ interface Props {
   fits?: Record<string, string[]>
 }
 
+/** Each combination as a strip of book colours, starting with the colour you have. */
 export function Combinations({ main, combinations, pieces = [], fits = {} }: Props) {
   return (
-    <div className="combinations">
+    <ul className="combos">
       {combinations.map((combo) => {
         const ids = fits[String(combo.id)] ?? []
         const own = pieces.filter((p) => ids.includes(p.id))
         return (
-          <section key={combo.id} className="combo">
-            <small>Combination {combo.id}</small>
-            <div className="combo-body">
-              <div className="combo-row">
-                {combo.colors.map((c) => (
-                  <div key={c.id}>
-                    <i style={{ background: rgb(c.rgb) }} />
-                    {c.name}
-                  </div>
-                ))}
-              </div>
-              <OutfitFigure colors={[main.rgb, ...combo.colors.map((c) => c.rgb)]} />
+          <li key={combo.id} className="combo">
+            <div className="combo-strip">
+              {[main, ...combo.colors].map((c, i) => (
+                <span
+                  key={c.id}
+                  className={i === 0 ? 'combo-own' : undefined}
+                  style={{ background: rgb(c.rgb), color: textOn(c.rgb) }}
+                >
+                  {i > 0 && c.name}
+                </span>
+              ))}
             </div>
-            {own.length > 0 && (
-              <div className="own">
-                <small>From your photos:</small>
-                <div>
+            <div className="combo-meta">
+              <span>Combination {combo.id}</span>
+              {own.length > 0 && (
+                <span className="combo-own-photos">
+                  In your wardrobe:
                   {own.map((p) => (
                     <img key={p.id} src={p.image} alt={`Your ${p.analysis?.main.name ?? ''} piece`} />
                   ))}
-                </div>
-              </div>
-            )}
-          </section>
+                </span>
+              )}
+            </div>
+          </li>
         )
       })}
-    </div>
+    </ul>
   )
 }

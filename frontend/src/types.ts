@@ -51,8 +51,18 @@ export interface Piece {
 
 export type PairStatus = 'match' | 'no_match'
 
+export interface Pair {
+  a: string
+  b: string
+  status: PairStatus
+  /** Both pieces are the same book colour. */
+  same_colour: boolean
+  /** Book combinations (by number) that contain both pieces. */
+  combinations: number[]
+}
+
 export interface MatchResult {
-  pairs: { a: string; b: string; status: PairStatus }[]
+  pairs: Pair[]
   outfits: { top: string; bottom: string; shoes: string | null }[]
   /** piece id -> combination id -> ids of your other pieces that fit it (decided by the server). */
   from_photos: Record<string, Record<string, string[]>>
